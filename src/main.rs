@@ -3,6 +3,7 @@
 
 mod app;
 mod clock;
+mod github;
 mod model;
 mod naming;
 mod obsidian;

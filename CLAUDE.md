@@ -216,6 +216,7 @@ Rust with egui. `cargo test` runs everything, including the window (without a sc
 | `src/scan.rs` | Compares the folder with the meta file: new, renamed and missing items |
 | `src/ops.rs` | Move, copy, rename, Recycle Bin |
 | `src/repos.rs` | Links, clones and status, through the `git` command |
+| `src/github.rs` | Creates repos on GitHub with the sign-in Git already has |
 | `src/obsidian.rs` | Registers the vault and builds `obsidian://` links |
 | `src/settings.rs` | Per-computer settings in `%APPDATA%\SemManager` |
 | `src/app.rs`, `src/ui/` | State and actions; drawing |
@@ -224,7 +225,7 @@ Rules the code must keep:
 - Never overwrite a file, and never replace a damaged or missing meta file without asking.
 - Every change to the tags goes through `Store::update`, which rereads the file first.
 - Tags of a missing file stay until the user removes them, because Drive may still be syncing.
-- Never commit, push or delete a clone. Never save sign-in details from a link.
+- Never commit, push or delete a clone. Never save or show sign-in details.
 - Edit Obsidian's vault list only while Obsidian is closed. It overwrites the file while running.
 - A folder is managed only after the user agrees.
 

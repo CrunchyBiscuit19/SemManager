@@ -23,7 +23,7 @@ pub fn draw(app: &mut App, ctx: &egui::Context) {
         ui.set_width(width.min(ctx.content_rect().width() - 40.0));
         contents(app, ui, &mut dialog)
     });
-    let working = matches!(dialog, Dialog::AddFiles { working: true, .. });
+    let working = matches!(dialog, Dialog::AddFiles { working: true, .. } | Dialog::NewRepo { working: true, .. });
     // Clicking outside must not throw away what was typed.
     let escape = ctx.input(|i| i.key_pressed(Key::Escape));
     if response.inner && (!escape || working) {
@@ -53,6 +53,40 @@ fn contents(app: &mut App, ui: &mut Ui, dialog: &mut Dialog) -> Stay {
                         true
                     }
                 },
+                c => c == Choice::Wait,
+            }
+        }
+        Dialog::NewRepo { name, module, private, working, error } => {
+            title(ui, "New git repo");
+            let mut enter = false;
+            ui.add_enabled_ui(!*working, |ui| {
+                Grid::new("new-repo").num_columns(2).show(ui, |ui| {
+                    enter |= field(ui, "Name", name, "assignment-1", true);
+                    enter |= field(ui, "Module", module, "CS3230", false);
+                    ui.label("Visible to");
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(private, true, "Only you");
+                        ui.selectable_value(private, false, "Everyone");
+                    });
+                    ui.end_row();
+                });
+            });
+            let place = app.settings.repos_dir.display();
+            ui.label(RichText::new(format!("Creates an empty repo on your GitHub account and clones it to {place}.")).weak());
+            show_error(ui, error);
+            if *working {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Creating. GitHub may ask you to sign in.");
+                });
+                return true;
+            }
+            match buttons(ui, "Create", !name.trim().is_empty(), enter) {
+                Choice::Yes => {
+                    *error = app.new_repo(name, module, *private).err();
+                    *working = error.is_none();
+                    true
+                }
                 c => c == Choice::Wait,
             }
         }

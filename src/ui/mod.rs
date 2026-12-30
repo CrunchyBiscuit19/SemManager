@@ -96,6 +96,16 @@ fn toolbar(app: &mut App, ui: &mut Ui) {
                     let picked = rfd::FileDialog::new().set_title("Add a folder").pick_folder();
                     app.dropped(picked.into_iter().collect());
                 }
+                if ui.button("New git repo…").on_hover_text("Creates it on GitHub and clones it").clicked() {
+                    ui.close();
+                    app.show(Dialog::NewRepo {
+                        name: String::new(),
+                        module: String::new(),
+                        private: true,
+                        working: false,
+                        error: None,
+                    });
+                }
                 if ui.button("Git repo link…").clicked() {
                     ui.close();
                     app.show(Dialog::AddRepo {

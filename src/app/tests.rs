@@ -504,3 +504,43 @@ fn a_dropped_repo_only_leaves_its_link() {
     let link = Store::new(&b.dir, &b.temp.path().join("backups")).load().unwrap().items["lab-2"].url.clone();
     assert_eq!(link.as_deref(), Some("git@github.com:org/lab-2.git"));
 }
+
+#[test]
+fn creating_a_repo() {
+    let mut b = Bench::open();
+    // Stands in for the clone, so nothing goes over the network.
+    let clone = b.temp.path().join("NUSRepos/lab-1");
+    fs::create_dir_all(&clone).unwrap();
+    for args in [&["init"][..], &["remote", "add", "origin", "https://github.com/me/lab-1.git"]] {
+        assert!(std::process::Command::new("git").arg("-C").arg(&clone).args(args).output().unwrap().status.success());
+    }
+    b.ui.state_mut().settings.editor = "no-such-editor".into();
+    b.ui.state_mut().create_repo = |_, _| Err("You already have a GitHub repo called lab-1".into());
+    b.click("Add  ▼");
+    b.click("New git repo…");
+    let Some(Dialog::NewRepo { name, module, private, .. }) = &mut b.ui.state_mut().dialog else { panic!("no dialog") };
+    assert!(*private, "private unless chosen otherwise");
+    (*name, *module) = ("random.txt".into(), "cs3230".into());
+    b.settle();
+    b.click("Create");
+    b.ui.get_by_label("There is already something called random.txt");
+
+    let Some(Dialog::NewRepo { name, .. }) = &mut b.ui.state_mut().dialog else { panic!("no dialog") };
+    *name = "lab-1".into();
+    b.settle();
+    b.click("Create");
+    b.ui.get_by_label("You already have a GitHub repo called lab-1");
+    b.shot("22-new-repo");
+    assert!(b.saved("lab-1").is_empty());
+
+    b.ui.state_mut().create_repo = |name, private| {
+        assert!(private);
+        Ok(format!("https://github.com/me/{name}.git"))
+    };
+    b.click("Create");
+    assert!(b.ui.state().dialog.is_none());
+    assert_eq!(b.saved("lab-1"), ["module:CS3230", "scope:module"]);
+    // It got as far as the editor, which this test does not have.
+    assert!(b.ui.state().message.as_ref().unwrap().0.contains("no-such-editor"));
+    assert_eq!(b.repo_status(), Status::Clean, "an empty repo has nothing to push");
+}

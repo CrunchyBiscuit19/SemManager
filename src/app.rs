@@ -94,6 +94,7 @@ impl NewFile {
 pub enum Dialog {
     AddFiles { files: Vec<NewFile>, transfer: Transfer, working: bool },
     AddRepo { url: String, name: String, module: String, note: Option<String>, error: Option<String> },
+    NewRepo { name: String, module: String, private: bool, working: bool, error: Option<String> },
     Rename { id: Id, text: String, links: Option<Vec<String>>, error: Option<String> },
     Remove { ids: Vec<Id> },
     Relink { old: String },
@@ -109,6 +110,7 @@ enum Msg {
     Added { failed: Vec<(PathBuf, String)>, names: Vec<String> },
     Links { name: String, notes: Vec<String> },
     RepoStatus(HashMap<String, Status>),
+    RepoCreated { name: String, module: String, result: Result<String, String> },
     Show(Dialog),
     Said(Result<String, String>),
 }
@@ -155,6 +157,8 @@ pub struct App {
     was_focused: bool,
     obsidian_config: Option<PathBuf>,
     obsidian_running: fn() -> bool,
+    /// Replaced in tests, which must not create real repos.
+    create_repo: fn(&str, bool) -> Result<String, String>,
 }
 
 impl App {
@@ -195,6 +199,7 @@ impl App {
             was_focused: true,
             obsidian_config,
             obsidian_running: obsidian::is_running,
+            create_repo: crate::github::create,
         }
     }
 
@@ -272,6 +277,7 @@ impl App {
                     }
                 }
                 Msg::RepoStatus(s) => self.repo_status = s,
+                Msg::RepoCreated { name, module, result } => self.repo_created(name, module, result),
                 Msg::Show(d) => self.show(d),
                 Msg::Said(r) => {
                     self.report(r);
@@ -703,14 +709,53 @@ impl App {
         }
     }
 
+    /// Creates a repo on GitHub. Its dialog stays open until the answer arrives.
+    pub fn new_repo(&mut self, name: &str, module: &str, private: bool) -> Result<(), String> {
+        let name = name.trim().to_owned();
+        if let Some(p) = crate::github::problem(&name) {
+            return Err(p);
+        }
+        // Checked first, so no repo is created that could not be saved here.
+        self.name_is_free(&name)?;
+        let (module, create) = (module.to_owned(), self.create_repo);
+        self.run(Some("Creating the repo"), move || {
+            let result = create(&name, private);
+            Msg::RepoCreated { name, module, result }
+        });
+        Ok(())
+    }
+
+    fn repo_created(&mut self, name: String, module: String, result: Result<String, String>) {
+        match result {
+            Ok(url) => {
+                self.dialog = None;
+                match self.add_repo(&url, &name, &module) {
+                    Ok(()) => self.open_repo(&(name, true), OpenWith::Editor),
+                    Err(e) => self.fail(format!("{url} was created, but its link was not saved. {e}")),
+                }
+            }
+            Err(e) => {
+                if let Some(Dialog::NewRepo { working, error, .. }) = &mut self.dialog {
+                    *working = false;
+                    *error = Some(e);
+                }
+            }
+        }
+    }
+
+    fn name_is_free(&self, name: &str) -> Result<(), String> {
+        let Some(s) = &self.semester else { return Err("Open a semester first".into()) };
+        if s.meta.items.contains_key(name) || s.disk.iter().any(|e| e.name.eq_ignore_ascii_case(name)) {
+            return Err(format!("There is already something called {name}"));
+        }
+        Ok(())
+    }
+
     pub fn add_repo(&mut self, url: &str, name: &str, module: &str) -> Result<(), String> {
         let url = repos::clean_url(url)?;
         let name = name.trim().to_owned();
         let name = if name.is_empty() { repos::repo_name(&url) } else { name };
-        let Some(s) = &self.semester else { return Err("Open a semester first".into()) };
-        if s.meta.items.contains_key(&name) || s.disk.iter().any(|e| e.name.eq_ignore_ascii_case(&name)) {
-            return Err(format!("There is already something called {name}"));
-        }
+        self.name_is_free(&name)?;
         let mut item = Item::new(Kind::Repo);
         item.url = Some(url);
         item.edited = Some(clock::now());
